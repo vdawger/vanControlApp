@@ -38,6 +38,7 @@ type Session = {
   subs: Subscription[];
   /** Opened just for a command (Cerbo): the board stays out of range-tracking and is let go after. */
   transient: boolean;
+  ready: boolean;
   users: number;
   idle?: ReturnType<typeof setTimeout>;
 };
@@ -46,6 +47,7 @@ const STORAGE_KEY = "knownBoards";
 const RESPONSE_TIMEOUT_MS = 2500;
 const BROADCAST_STALE_MS = 20000;
 const TRANSIENT_IDLE_MS = 3000;
+const INFO_POLL_MS = 10000;
 /** Readings that fail the passcode check this many times in a row mean a different passcode. */
 const BAD_TAGS_FOR_LOCKED = 3;
 
@@ -73,6 +75,8 @@ export function useVanBle(
   const [boards, setBoards] = useState<BoardMap>({});
   const [bluetoothOn, setBluetoothOn] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const boardsRef = useRef(boards);
+  boardsRef.current = boards;
 
   const sessions = useRef(new Map<string, Session>()).current; // by Bluetooth device id
   const connecting = useRef(new Set<string>()).current;
@@ -110,7 +114,7 @@ export function useVanBle(
   }, []);
 
   const sessionFor = (mac: string) =>
-    Array.from(sessions.values()).find((s) => s.mac === mac);
+    Array.from(sessions.values()).find((s) => s.mac === mac && s.ready);
 
   const read = async (deviceId: string, characteristic: string) =>
     fromBase64(
@@ -233,7 +237,10 @@ export function useVanBle(
     label: string,
     transient = false
   ): Promise<Session | undefined> => {
-    if (connecting.has(id) || sessions.has(id)) return sessions.get(id);
+    if (connecting.has(id) || sessions.has(id)) {
+      const existing = sessions.get(id);
+      return existing?.ready ? existing : undefined;
+    }
     connecting.add(id);
     try {
       await manager.connectToDevice(id, { requestMTU: 185, timeout: 10000 });
@@ -249,6 +256,7 @@ export function useVanBle(
         queue: Promise.resolve(),
         subs: [],
         transient,
+        ready: false,
         users: 0,
       };
       sessions.set(id, s);
@@ -275,6 +283,7 @@ export function useVanBle(
         manager.onDeviceDisconnected(id, () => dropSession(id))
       );
       await refreshNonce(s);
+      s.ready = true;
       await refreshBoard(s);
       if (!transient) log.current(`Connected to ${label}`);
       if (info.claimed) await verify(s);
@@ -475,10 +484,29 @@ export function useVanBle(
       )
     );
     sessions.forEach((s) => {
+      if (!s.ready) return;
       patchBoard(s.mac, { authOk: null });
       verify(s);
     });
   }, [passcode]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      sessions.forEach((s) => {
+        if (!s.ready || s.transient) return;
+        read(s.deviceId, UUID.info)
+          .then((raw) => {
+            const info = parseInfo(raw);
+            const b = boardsRef.current[s.mac];
+            if (!b || (b.ota === info.ota && b.claimed === info.claimed)) return;
+            patchBoard(s.mac, { ota: info.ota, claimed: info.claimed });
+            if (info.claimed && !b.claimed) verify(s);
+          })
+          .catch(() => undefined);
+      });
+    }, INFO_POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
 
   /** Sends a command signed with the phone's passcode. Resolves true if the board accepted it. */
   const send = async (mac: string, op: number, args: Args, what: string, quiet = false) => {
