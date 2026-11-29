@@ -1,4 +1,4 @@
-import { Power, Target } from "./protocol";
+import { InputLimit, Power, Target } from "./protocol";
 
 export type Board = {
   /** The board's WiFi MAC as hex: stable across phones, unlike the Bluetooth id. */
@@ -22,6 +22,7 @@ export type Board = {
   power?: Power;
   /** When the latest readings arrived (ms since epoch). */
   powerAt?: number;
+  inputLimit?: InputLimit;
   connected: boolean;
   /** true/false once our passcode has been checked against the board; null before that. */
   authOk: boolean | null;
@@ -58,6 +59,8 @@ export type VanBle = {
   /** Moves a board from another passcode to the phone's passcode. */
   adoptFromPasscode: (mac: string, currentPasscode: string) => Promise<boolean>;
   forgetBoards: () => void;
+  refresh: (mac: string) => Promise<boolean>;
+  setInputLimit: (mac: string, amps: number) => Promise<string | null>;
 };
 
 export type BoardStatus = "ready" | "away" | "new" | "locked" | "checking";

@@ -30,6 +30,7 @@ export const OP = {
   ping: 0x08,
   /** index(1) flags(1): RELAY_FLAG bits, stored on the board. */
   setRelayFlags: 0x09,
+  setInputLimit: 0x0a,
   claim: 0x10,
   setSwitch: 0x20,
 };
@@ -51,8 +52,16 @@ export const RESP = {
   badArgs: 3,
   notClaimed: 4,
   alreadyClaimed: 5,
+  notAdjustable: 6,
+  failed: 7,
   timeout: -1,
 };
+
+const FEATURE_INPUT_LIMIT = 0x01;
+
+export type InputLimit =
+  | { supported: false }
+  | { supported: true; adjustable?: boolean; amps?: number; min?: number; max?: number };
 
 export const MIN_PASSCODE_LENGTH = 8;
 export const MAX_NAME_LENGTH = 24;
@@ -198,7 +207,24 @@ export type Info = {
   count: number;
   mac: string;
   ota: boolean;
+  inputLimit: InputLimit;
 };
+
+function parseInputLimit(b: Uint8Array): InputLimit {
+  if (b.length < 19 || (b[11] & FEATURE_INPUT_LIMIT) === 0) return { supported: false };
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const amps = (at: number) => {
+    const n = v.getUint16(at, true);
+    return n === 0xffff ? undefined : n / 10;
+  };
+  return {
+    supported: true,
+    adjustable: b[12] === 0xff ? undefined : b[12] !== 0,
+    amps: amps(13),
+    min: amps(15),
+    max: amps(17),
+  };
+}
 
 export function parseInfo(b: Uint8Array): Info {
   if (b.length < 11) throw new Error("Board info too short");
@@ -209,7 +235,13 @@ export function parseInfo(b: Uint8Array): Info {
     count: b[3],
     mac: toHex(b.slice(4, 10)),
     ota: b[10] !== 0,
+    inputLimit: parseInputLimit(b),
   };
+}
+
+export function inputLimitArgs(amps: number): Uint8Array {
+  const d = Math.round(amps * 10);
+  return Uint8Array.of(d & 255, (d >> 8) & 255);
 }
 
 export function parseNonce(b: Uint8Array): {
@@ -424,6 +456,10 @@ export function respText(code: number): string {
       return "board has no passcode yet";
     case RESP.alreadyClaimed:
       return "board already has a passcode";
+    case RESP.notAdjustable:
+      return "the inverter does not allow remote changes";
+    case RESP.failed:
+      return "the Cerbo could not apply it";
     default:
       return "no answer from board";
   }

@@ -3,8 +3,10 @@ import {
   broadcastName,
   decodeBroadcast,
   fromHex,
+  inputLimitArgs,
   INVERTER_ALARMS,
   parseBroadcast,
+  parseInfo,
   toBase64,
 } from "./protocol";
 
@@ -53,5 +55,32 @@ describe("power broadcasts", () => {
     expect(b.claimed).toBe(false);
     expect(broadcastName(b)).toBe("VanCerbo");
     expect(parseBroadcast(toBase64(fromHex("e102100260a0017d6039b0707da0795b")))).toBeNull();
+  });
+});
+
+describe("Cerbo input limit", () => {
+  it("reads the limit from the Cerbo's info", () => {
+    expect(parseInfo(fromHex("01030100c0619ab5ecb300010104011400f401")).inputLimit).toEqual({
+      supported: true,
+      adjustable: true,
+      amps: 26,
+      min: 2,
+      max: 50,
+    });
+    expect(parseInfo(fromHex("01030100c0619ab5ecb30001ff0401ffffffff")).inputLimit).toEqual({
+      supported: true,
+      adjustable: undefined,
+      amps: 26,
+      min: undefined,
+      max: undefined,
+    });
+  });
+
+  it("knows an older Cerbo script cannot set it", () => {
+    expect(parseInfo(fromHex("01030100c0619ab5ecb300")).inputLimit).toEqual({ supported: false });
+  });
+
+  it("sends deciamps", () => {
+    expect(Array.from(inputLimitArgs(26))).toEqual([4, 1]);
   });
 });

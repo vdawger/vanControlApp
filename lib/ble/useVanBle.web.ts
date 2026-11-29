@@ -6,6 +6,7 @@ import {
   DEVICE_PANEL,
   DEVICE_POWER,
   DEVICE_RELAY,
+  inputLimitArgs,
   OP,
   utf8Decode,
 } from "./protocol";
@@ -97,6 +98,7 @@ const DEMO: BoardMap = Object.fromEntries(
         acInLimit: 26,
       },
       powerAt: Date.now(),
+      inputLimit: { supported: true, adjustable: true, amps: 26, min: 2, max: 50 },
     },
   ].map((b) => [b.mac, b])
 );
@@ -171,6 +173,13 @@ export function useVanBle(
           return { flags: b.flags.map((v, i) => (i === a[0] ? a[1] : v)) };
         case OP.ota:
           return { ota: a[0] !== 0 };
+        case OP.setInputLimit: {
+          const amps = (a[0] | (a[1] << 8)) / 10;
+          return {
+            power: { ...b.power, acInLimit: Math.round(amps) },
+            inputLimit: { supported: true, adjustable: true, amps, min: 2, max: 50 },
+          };
+        }
         case OP.setSwitch: {
           const macHex = Array.from(a.slice(1, 7), (x) =>
             x.toString(16).padStart(2, "0")
@@ -210,5 +219,14 @@ export function useVanBle(
       setBoards((prev) =>
         Object.fromEntries(Object.entries(prev).filter(([, b]) => b.connected))
       ),
+    refresh: async (mac) => {
+      await new Promise((r) => setTimeout(r, 600));
+      return boards[mac]?.connected ?? false;
+    },
+    setInputLimit: async (mac, amps) => {
+      const ok = await send(mac, OP.setInputLimit, inputLimitArgs(amps), "Input limit");
+      if (ok) addMessage(`Input limit set to ${amps} A`);
+      return ok ? null : "no passcode set";
+    },
   };
 }

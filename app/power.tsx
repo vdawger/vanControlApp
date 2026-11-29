@@ -1,10 +1,10 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useRouter } from "expo-router";
-import React, { useEffect, useRef } from "react";
-import { Animated, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Button, IconName } from "@/components/Button";
 import { Power } from "@/lib/ble/protocol";
-import { boardStatus } from "@/lib/ble/types";
+import { Board, boardStatus } from "@/lib/ble/types";
 import {
   acInConnected,
   acSourceLabel,
@@ -110,6 +110,119 @@ function Battery({ p }: { p: Power }) {
 
 const leg2 = (total: number | undefined, l1: number | undefined) =>
   total === undefined || l1 === undefined ? undefined : total - l1;
+
+function Stepper({ icon, onPress, disabled }: { icon: IconName; onPress: () => void; disabled: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={icon === "minus" ? "Lower" : "Raise"}
+      style={({ pressed }) => [styles.step, disabled && styles.stepDisabled, pressed && styles.stepPressed]}
+    >
+      <MaterialCommunityIcons name={icon} size={24} color={color.text} />
+    </Pressable>
+  );
+}
+
+function Notice({ icon, text, tint = color.textDim }: { icon: IconName; text: string; tint?: string }) {
+  return (
+    <View style={styles.notice}>
+      <MaterialCommunityIcons name={icon} size={20} color={tint} />
+      <Text style={[type.dim, { flex: 1 }]}>{text}</Text>
+    </View>
+  );
+}
+
+function InputLimitCard({ board, p, editable }: { board: Board; p: Power; editable: boolean }) {
+  const van = useVan();
+  const [open, setOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [reached, setReached] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [target, setTarget] = useState(0);
+  const limit = board.inputLimit;
+  const shown = limit?.supported && limit.amps !== undefined ? limit.amps : p.acInLimit;
+
+  const toggle = async () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    setError(null);
+    setSaved(false);
+    setChecking(true);
+    setReached(await van.refresh(board.mac));
+    setChecking(false);
+  };
+
+  useEffect(() => {
+    if (open && limit?.supported) setTarget(Math.round(limit.amps ?? p.acInLimit ?? 0));
+  }, [open, limit?.supported]);
+
+  const apply = async () => {
+    setBusy(true);
+    setError(null);
+    const failure = await van.setInputLimit(board.mac, target);
+    setBusy(false);
+    setError(failure);
+    if (failure === null) {
+      setSaved(true);
+      setOpen(false);
+    }
+  };
+
+  const low = limit?.supported ? Math.ceil(limit.min ?? 1) : 1;
+  const high = limit?.supported ? Math.floor(limit.max ?? 100) : 100;
+
+  const body = () => {
+    if (checking) return <ActivityIndicator color={color.on} style={styles.checking} />;
+    if (!reached || !limit) return <Notice icon="bluetooth-off" text="Couldn't reach the Cerbo." tint={color.warn} />;
+    if (!limit.supported)
+      return <Notice icon="update" text="Update the Cerbo script to change this from here." tint={color.warn} />;
+    if (limit.adjustable === false)
+      return <Notice icon="lock-outline" text="The MultiPlus is set to ignore remote input limits." tint={color.warn} />;
+    return (
+      <View style={styles.editor}>
+        <Stepper icon="minus" onPress={() => setTarget((t) => Math.max(low, t - 1))} disabled={busy || target <= low} />
+        <Text style={styles.limitValue}>{`${target} A`}</Text>
+        <Stepper icon="plus" onPress={() => setTarget((t) => Math.min(high, t + 1))} disabled={busy || target >= high} />
+        <Button
+          label={busy ? "…" : "Set"}
+          icon="check"
+          small
+          onPress={apply}
+          disabled={busy || target === Math.round(shown ?? -1)}
+        />
+      </View>
+    );
+  };
+
+  return (
+    <View style={styles.card}>
+      <Pressable
+        onPress={editable ? toggle : undefined}
+        disabled={!editable}
+        accessibilityRole={editable ? "button" : undefined}
+        accessibilityLabel={`Input limit ${shown ?? "unknown"} amps`}
+        style={styles.limitRow}
+      >
+        <MaterialCommunityIcons name="speedometer" size={20} color={color.accent} />
+        <Text style={[type.body, { flex: 1 }]}>Input limit</Text>
+        {saved ? <MaterialCommunityIcons name="check-circle" size={18} color={color.ok} /> : null}
+        <Text style={styles.limitShown}>{shown === undefined ? "—" : `${shown} A`}</Text>
+        {editable ? (
+          <MaterialCommunityIcons name={open ? "chevron-up" : "pencil-outline"} size={20} color={color.textDim} />
+        ) : null}
+      </Pressable>
+      {open ? body() : null}
+      {open && error ? <Notice icon="alert-circle-outline" text={error} tint={color.danger} /> : null}
+    </View>
+  );
+}
 
 export default function PowerScreen() {
   const van = useVan();
@@ -221,10 +334,11 @@ export default function PowerScreen() {
             <Text style={[type.body, styles.legCell]}>{watts(leg2(p.acInWatts, p.acInL1))}</Text>
           </View>
         ) : null}
-        {p.acInLimit !== undefined ? (
-          <Text style={[type.dim, { marginTop: space.sm }]}>{`Input limit ${p.acInLimit} A`}</Text>
-        ) : null}
       </View>
+
+      {p.acInLimit !== undefined || board.inputLimit ? (
+        <InputLimitCard board={board} p={p} editable={status === "ready" && !stale} />
+      ) : null}
 
       <Text style={[type.dim, styles.footer]}>
         {`${board.name}${ago === null ? "" : ` · updated ${ago < 5 ? "just now" : `${ago} s ago`}`}`}
@@ -293,4 +407,22 @@ const styles = StyleSheet.create({
   legHead: { flex: 1 },
   legCell: { width: 80, textAlign: "right", fontVariant: ["tabular-nums"] },
   footer: { textAlign: "center" },
+  limitRow: { flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 32 },
+  limitShown: { color: color.text, fontSize: 17, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  checking: { paddingVertical: space.sm },
+  notice: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  editor: { flexDirection: "row", alignItems: "center", gap: space.md, justifyContent: "center" },
+  limitValue: { color: color.text, fontSize: 24, fontWeight: "700", fontVariant: ["tabular-nums"], minWidth: 70, textAlign: "center" },
+  step: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.surfaceRaised,
+    borderWidth: 1,
+    borderColor: color.border,
+  },
+  stepDisabled: { opacity: 0.35 },
+  stepPressed: { opacity: 0.7 },
 });

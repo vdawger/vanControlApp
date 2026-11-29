@@ -13,6 +13,7 @@ import {
   deriveKey,
   DEVICE_POWER,
   fromBase64,
+  inputLimitArgs,
   maskNewKey,
   OP,
   parseBroadcast,
@@ -148,6 +149,7 @@ export function useVanBle(
       flagsOnBoard: config.flagsOnBoard,
       targets: config.targets,
       state,
+      ...(info.type === DEVICE_POWER ? { inputLimit: info.inputLimit } : {}),
       ...(s.transient ? {} : { connected: true }),
     });
     return info;
@@ -387,6 +389,7 @@ export function useVanBle(
                   targets: b.targets ?? [],
                   power: undefined,
                   powerAt: undefined,
+                  inputLimit: undefined,
                   connected: false,
                   authOk: null,
                   state: 0,
@@ -411,6 +414,7 @@ export function useVanBle(
         ota: false,
         power: undefined,
         powerAt: undefined,
+        inputLimit: undefined,
       }))
     );
     if (json === savedJson.current) return;
@@ -579,6 +583,24 @@ export function useVanBle(
     return code === RESP.ok;
   };
 
+  const refresh = async (mac: string) =>
+    (await withSession(mac, (s) => refreshBoard(s)).catch(() => undefined)) !== undefined;
+
+  const setInputLimit = async (mac: string, amps: number): Promise<string | null> => {
+    const key = keyRef.current;
+    if (!key) return "no passcode set";
+    const code = await withSession(mac, (s) =>
+      sendWithKey(s, key, OP.setInputLimit, inputLimitArgs(amps))
+    );
+    if (code === undefined) return "Cerbo not in range";
+    if (code === RESP.badAuth) patchBoard(mac, { authOk: false });
+    await refresh(mac);
+    log.current(
+      code === RESP.ok ? `Input limit set to ${amps} A` : `Input limit ${amps} A: ${respText(code)}`
+    );
+    return code === RESP.ok ? null : respText(code);
+  };
+
   const forgetBoards = () => {
     setBoards((prev) =>
       Object.fromEntries(Object.entries(prev).filter(([, b]) => b.connected))
@@ -594,5 +616,7 @@ export function useVanBle(
     claim,
     adoptFromPasscode,
     forgetBoards,
+    refresh,
+    setInputLimit,
   };
 }
