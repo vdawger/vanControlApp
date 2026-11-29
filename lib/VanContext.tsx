@@ -135,8 +135,11 @@ export function VanProvider({ children }: { children: React.ReactNode }) {
     for (const button of buttons) {
       if (!button.flagsPending || button.flags === undefined) continue;
       const board = boards[button.mac];
-      if (!board?.flagsOnBoard || boardStatus(board) !== "ready") continue;
       const attempt = `${button.uuid}:${button.flags}`;
+      if (!board?.flagsOnBoard || boardStatus(board) !== "ready") {
+        uploadTried.current.delete(attempt);
+        continue;
+      }
       if (uploadTried.current.has(attempt)) continue;
       uploadTried.current.add(attempt);
       saveFlagsOnBoard(button, button.flags);
