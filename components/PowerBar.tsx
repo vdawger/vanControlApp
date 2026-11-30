@@ -12,6 +12,7 @@ import {
   useNow,
   watts,
 } from "@/lib/power";
+import { voltageSoc } from "@/lib/soc";
 import { color, radius, space } from "@/lib/theme";
 
 type Props = {
@@ -26,6 +27,7 @@ export function PowerBar({ board, bottomInset, onPress }: Props) {
   const p = board.power;
   if (!p) return null;
   const flow = batteryFlow(p);
+  const soc = voltageSoc(p.volts, p.amps);
   const stale = !board.powerAt || now - board.powerAt > POWER_STALE_MS;
   const alarms = powerAlarms(p);
   const worst = alarms.reduce((m, a) => Math.max(m, a.level), 0);
@@ -34,7 +36,7 @@ export function PowerBar({ board, bottomInset, onPress }: Props) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Battery ${p.soc ?? "unknown"} percent, ${systemStateLabel(p)}. Open power overview.`}
+      accessibilityLabel={`Battery about ${soc ?? "unknown"} percent, ${systemStateLabel(p)}. Open power overview.`}
       style={({ pressed }) => [
         styles.bar,
         { paddingBottom: Math.max(bottomInset, space.md) },
@@ -42,9 +44,9 @@ export function PowerBar({ board, bottomInset, onPress }: Props) {
       ]}
     >
       <View style={[styles.row, stale && styles.stale]}>
-        <MaterialCommunityIcons name={batteryIcon(p.soc, flow)} size={30} color={socColor(p.soc)} />
+        <MaterialCommunityIcons name={batteryIcon(soc, flow)} size={30} color={socColor(soc)} />
         <View>
-          <Text style={styles.soc}>{p.soc === undefined ? "—" : `${Math.round(p.soc)}%`}</Text>
+          <Text style={styles.soc}>{soc === undefined ? "—" : `${soc}%`}</Text>
           <View style={styles.inline}>
             <MaterialCommunityIcons
               name={flow === "charging" ? "arrow-down-bold" : flow === "discharging" ? "arrow-up-bold" : "minus"}

@@ -20,6 +20,7 @@ import {
   useNow,
   watts,
 } from "@/lib/power";
+import { voltageSoc } from "@/lib/soc";
 import { color, radius, space, type } from "@/lib/theme";
 import { useVan } from "@/lib/VanContext";
 
@@ -81,13 +82,24 @@ function Box({
 
 function Battery({ p }: { p: Power }) {
   const flow = batteryFlow(p);
-  const tint = socColor(p.soc);
+  const soc = voltageSoc(p.volts, p.amps);
+  const tint = socColor(soc);
   const left = flow === "discharging" ? timeLeft(p.minutesLeft) : null;
   return (
-    <View style={styles.battery} accessible accessibilityLabel={`Battery ${p.soc ?? "unknown"} percent, ${flow}`}>
+    <View
+      style={styles.battery}
+      accessible
+      accessibilityLabel={`Battery about ${soc ?? "unknown"} percent from voltage, battery BMS says ${p.soc ?? "unknown"}, ${flow}`}
+    >
       <View style={styles.batteryHead}>
-        <MaterialCommunityIcons name={batteryIcon(p.soc, flow)} size={34} color={tint} />
-        <Text style={styles.batterySoc}>{p.soc === undefined ? "—" : `${p.soc.toFixed(1)}%`}</Text>
+        <MaterialCommunityIcons name={batteryIcon(soc, flow)} size={34} color={tint} />
+        <Text style={styles.batterySoc}>{soc === undefined ? "—" : `${soc}%`}</Text>
+        {p.soc === undefined ? null : (
+          <View style={styles.bmsSoc}>
+            <MaterialCommunityIcons name="chip" size={14} color={color.textDim} />
+            <Text style={styles.boxSub}>{`${p.soc.toFixed(0)}%`}</Text>
+          </View>
+        )}
         <View style={styles.batteryState}>
           <Text style={[styles.flowText, { color: flow === "charging" ? color.ok : color.textDim }]}>
             {flow === "charging" ? "Charging" : flow === "discharging" ? "Discharging" : "Idle"}
@@ -96,7 +108,7 @@ function Battery({ p }: { p: Power }) {
         </View>
       </View>
       <View style={styles.socTrack}>
-        <View style={[styles.socFill, { width: `${Math.max(0, Math.min(100, p.soc ?? 0))}%`, backgroundColor: tint }]} />
+        <View style={[styles.socFill, { width: `${soc ?? 0}%`, backgroundColor: tint }]} />
       </View>
       <View style={styles.batteryStats}>
         <Text style={styles.stat}>{p.volts === undefined ? "—" : `${p.volts.toFixed(2)} V`}</Text>
@@ -389,6 +401,7 @@ const styles = StyleSheet.create({
   batteryHead: { flexDirection: "row", alignItems: "center", gap: space.sm },
   batterySoc: { color: color.text, fontSize: 32, fontWeight: "700", fontVariant: ["tabular-nums"] },
   batteryState: { marginLeft: "auto", alignItems: "flex-end" },
+  bmsSoc: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-end", marginBottom: 6 },
   flowText: { fontSize: 14, fontWeight: "600" },
   socTrack: { height: 8, borderRadius: radius.pill, backgroundColor: color.surfaceRaised, overflow: "hidden" },
   socFill: { height: "100%", borderRadius: radius.pill },
